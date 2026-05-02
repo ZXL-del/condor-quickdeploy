@@ -29,7 +29,7 @@ def _read_float(name: str, default: float, ceiling: float) -> float:
         value = float(raw)
     except ValueError:
         return default
-    return min(value, ceiling)
+    return max(0.0, min(value, ceiling))
 
 
 def _read_int(name: str, default: int, ceiling: int) -> int:
@@ -40,7 +40,7 @@ def _read_int(name: str, default: int, ceiling: int) -> int:
         value = int(raw)
     except ValueError:
         return default
-    return min(value, ceiling)
+    return max(1, min(value, ceiling))
 
 
 def get_risk_caps(server: str) -> RiskCaps:

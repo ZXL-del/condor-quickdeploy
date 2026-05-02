@@ -1,5 +1,3 @@
-import os
-import pytest
 from condor.quick_deploy.risk_caps import RiskCaps, get_risk_caps
 
 
@@ -25,3 +23,15 @@ def test_hard_ceiling_caps_user_override(monkeypatch):
     caps = get_risk_caps(server="any")
     # Hard ceiling: 50_000
     assert caps.max_capital_quote == 50000.0
+
+
+def test_negative_capital_floored_to_zero(monkeypatch):
+    monkeypatch.setenv("QUICK_DEPLOY_MAX_CAPITAL", "-500")
+    caps = get_risk_caps(server="any")
+    assert caps.max_capital_quote == 0.0
+
+
+def test_negative_leverage_floored_to_one(monkeypatch):
+    monkeypatch.setenv("QUICK_DEPLOY_MAX_LEVERAGE", "-3")
+    caps = get_risk_caps(server="any")
+    assert caps.max_leverage == 1
