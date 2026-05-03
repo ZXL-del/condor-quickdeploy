@@ -1,8 +1,10 @@
 import { Loader2, RefreshCw, Rocket, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { ConfirmFirstDeploy, isFirstDeploy } from "@/components/quick-deploy/ConfirmFirstDeploy";
 import { RiskBadge } from "@/components/quick-deploy/RiskBadge";
 import type { QuickDeploySuggestion } from "@/lib/api";
+import { useServer } from "@/hooks/useServer";
 
 interface Props {
   suggestion: QuickDeploySuggestion | null;
@@ -16,6 +18,8 @@ interface Props {
 export function SuggestionForm({
   suggestion, loading, onResuggest, onDeploy, deploying, deployError,
 }: Props) {
+  const { server } = useServer();
+  const [pendingParams, setPendingParams] = useState<Record<string, unknown> | null>(null);
   const [edits, setEdits] = useState<Record<string, unknown>>({});
   useEffect(() => {
     setEdits(suggestion?.params ?? {});
@@ -116,7 +120,13 @@ export function SuggestionForm({
           <RefreshCw className="h-3 w-3" /> Re-suggest
         </button>
         <button
-          onClick={() => onDeploy(edits)}
+          onClick={() => {
+              if (server && isFirstDeploy(server)) {
+                setPendingParams(edits);
+              } else {
+                onDeploy(edits);
+              }
+            }}
           disabled={deploying || hasUserError}
           className="ml-auto flex items-center gap-2 rounded-lg bg-[var(--color-primary)] px-4 py-1.5 text-xs font-bold text-white disabled:opacity-50"
         >
@@ -124,6 +134,13 @@ export function SuggestionForm({
           Deploy
         </button>
       </div>
+      {pendingParams && server && (
+        <ConfirmFirstDeploy
+          server={server}
+          onConfirm={() => { onDeploy(pendingParams); setPendingParams(null); }}
+          onCancel={() => setPendingParams(null)}
+        />
+      )}
     </div>
   );
 }
