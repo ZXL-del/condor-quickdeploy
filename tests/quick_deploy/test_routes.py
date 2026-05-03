@@ -23,9 +23,10 @@ def client(monkeypatch):
 def patch_hb_client(monkeypatch):
     """Patch config_manager.get_client + has_server_access to return canned data."""
     from config_manager import get_config_manager
-    from condor.quick_deploy.cache import SNAPSHOT_CACHE
+    from condor.quick_deploy.cache import SNAPSHOT_CACHE, SUGGEST_CACHE
 
     SNAPSHOT_CACHE.clear()
+    SUGGEST_CACHE.clear()
 
     class FakeMarketData:
         async def get_candles(self, connector, pair, interval, limit):
@@ -95,3 +96,74 @@ def test_snapshot_cached_within_ttl(client, patch_hb_client):
     )
     t2 = resp2.json()["generated_at"]
     assert t1 == t2  # cache hit returns same timestamp
+
+
+from unittest.mock import patch
+
+
+def test_suggest_returns_clamped_params(client, patch_hb_client):
+    fake_payload = {
+        "suggestions": [{
+            "controller_type": "market_making",
+            "controller_name": "pmm_dynamic",
+            "score": 0.82,
+            "regime_match": "range_low_vol",
+            "reasoning": "tight spreads on flat range",
+            "params": {
+                "buy_spread": 0.0012, "sell_spread": 0.0014,
+                "order_amount_quote": 50.0, "leverage": 3,
+                "total_amount_quote": 200.0,
+            },
+        }]
+    }
+    with patch(
+        "condor.web.routes.quick_deploy.build_pydantic_ai_caller",
+        return_value=lambda prompt, **kw: fake_payload,
+    ):
+        resp = client.post(
+            "/api/v1/servers/main/quick-deploy/suggest",
+            json={
+                "server": "main",
+                "connector": "binance_perpetual",
+                "pair": "BTC-USDT",
+                "capital_quote": 500.0,
+                "mode": "balanced",
+                "controller": {"type": "market_making", "name": "pmm_dynamic"},
+            },
+        )
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert len(data["suggestions"]) == 1
+    s = data["suggestions"][0]
+    assert s["controller_name"] == "pmm_dynamic"
+    assert s["params"]["leverage"] == 3
+    assert "snapshot_used" in data
+
+
+def test_suggest_cache_hit_marker(client, patch_hb_client):
+    fake_payload = {
+        "suggestions": [{
+            "controller_type": "market_making",
+            "controller_name": "pmm_dynamic",
+            "score": 0.82,
+            "regime_match": "range_low_vol",
+            "reasoning": "x",
+            "params": {"buy_spread": 0.0012},
+        }]
+    }
+    with patch(
+        "condor.web.routes.quick_deploy.build_pydantic_ai_caller",
+        return_value=lambda prompt, **kw: fake_payload,
+    ):
+        body = {
+            "server": "main",
+            "connector": "binance_perpetual",
+            "pair": "BTC-USDT",
+            "capital_quote": 500.0,
+            "mode": "balanced",
+            "controller": {"type": "market_making", "name": "pmm_dynamic"},
+        }
+        r1 = client.post("/api/v1/servers/main/quick-deploy/suggest", json=body)
+        r2 = client.post("/api/v1/servers/main/quick-deploy/suggest", json=body)
+    assert r1.json()["cache_hit"] is False
+    assert r2.json()["cache_hit"] is True

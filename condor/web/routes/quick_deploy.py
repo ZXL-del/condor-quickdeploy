@@ -171,3 +171,100 @@ async def snapshot_route(
     )
     SNAPSHOT_CACHE.set(cache_key, response)
     return response
+
+
+from condor.quick_deploy.cache import SUGGEST_CACHE, suggest_cache_key
+from condor.quick_deploy.models import (
+    SnapshotUsed,
+    Suggestion as SuggestionModel,
+    SuggestRequest,
+    SuggestResponse,
+)
+from condor.quick_deploy.risk_caps import get_risk_caps
+from condor.quick_deploy.suggest_engine import (
+    SuggestionRequest,
+    build_pydantic_ai_caller,
+    run_suggest,
+)
+
+
+async def _ensure_snapshot(name: str, connector: str, pair: str, user: WebUser) -> SnapshotResponse:
+    """Reuse cached snapshot if present, else fetch a fresh one."""
+    cache_key = snapshot_cache_key(name, connector, pair)
+    cached = SNAPSHOT_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    return await snapshot_route(
+        name=name,
+        body=SnapshotRequest(server=name, connector=connector, pair=pair),
+        user=user,
+    )
+
+
+@router.post("/suggest", response_model=SuggestResponse)
+async def suggest_route(
+    name: str, body: SuggestRequest, user: WebUser = Depends(get_current_user),
+) -> SuggestResponse:
+    cm = get_config_manager()
+    if not cm.has_server_access(user.id, name):
+        raise HTTPException(status_code=403, detail="No access")
+
+    snap = await _ensure_snapshot(name, body.connector, body.pair, user)
+    caps = get_risk_caps(server=name)
+
+    cache_hit = False
+    if body.controller is not None:
+        ck = suggest_cache_key(
+            controller_type=body.controller.type,
+            controller_name=body.controller.name,
+            connector=body.connector, pair=body.pair,
+            capital_quote=body.capital_quote, mode=body.mode,
+        )
+        cached = SUGGEST_CACHE.get(ck)
+        if cached is not None:
+            cache_hit = True
+            return SuggestResponse(
+                suggestions=cached, cache_hit=True,
+                snapshot_used=SnapshotUsed(
+                    mid_price=snap.mid_price, regime_label=snap.regime_label,
+                    generated_at=snap.generated_at,
+                ),
+            )
+
+    req = SuggestionRequest(
+        connector=body.connector, pair=body.pair,
+        snapshot=snap, capital_quote=body.capital_quote, mode=body.mode,
+        controller_type=body.controller.type if body.controller else None,
+        controller_name=body.controller.name if body.controller else None,
+        caps=caps, user_id=user.id,
+    )
+
+    try:
+        result = run_suggest(req, llm_caller=build_pydantic_ai_caller())
+    except Exception as e:
+        log.exception("Suggest failed")
+        raise HTTPException(status_code=502, detail=f"Suggest failed: {e}")
+
+    api_suggestions = [
+        SuggestionModel(
+            controller_type=s.controller_type,
+            controller_name=s.controller_name,
+            score=s.score,
+            regime_match=s.regime_match,
+            reasoning=s.reasoning,
+            params=s.params or None,
+            clamped_fields=s.clamped_fields,
+        )
+        for s in result.suggestions
+    ]
+
+    if body.controller is not None and api_suggestions:
+        SUGGEST_CACHE.set(ck, api_suggestions)
+
+    return SuggestResponse(
+        suggestions=api_suggestions, cache_hit=cache_hit,
+        snapshot_used=SnapshotUsed(
+            mid_price=snap.mid_price, regime_label=snap.regime_label,
+            generated_at=snap.generated_at,
+        ),
+    )
