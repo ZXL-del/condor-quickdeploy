@@ -106,7 +106,7 @@ def run_suggest(req: SuggestionRequest, llm_caller: LLMCaller) -> SuggestionResu
             payload = llm_caller(prompt)
             raw_suggestions = _validate_response(payload)
             break
-        except Exception as e:
+        except (ValueError, TypeError) as e:
             last_err = e
             log.warning("LLM response invalid (attempt %d): %s", attempt + 1, e)
             prompt = (
@@ -115,9 +115,6 @@ def run_suggest(req: SuggestionRequest, llm_caller: LLMCaller) -> SuggestionResu
                 "Try again. Output JSON only."
             )
     else:
-        raise ValueError(f"invalid LLM response after retry: {last_err}")
-
-    if not raw_suggestions:
         raise ValueError(f"invalid LLM response after retry: {last_err}")
 
     sh = snapshot_hash(
