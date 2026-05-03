@@ -161,3 +161,65 @@ def run_suggest(req: SuggestionRequest, llm_caller: LLMCaller) -> SuggestionResu
         )
 
     return SuggestionResult(suggestions=clamped, snapshot_hash=sh)
+
+
+# ---------------------------------------------------------------------------
+# Production LLM wiring (Task 9)
+# ---------------------------------------------------------------------------
+
+import json
+import os
+
+
+DEFAULT_OPENAI_MODEL = "openai:gpt-4o-mini"
+DEFAULT_ANTHROPIC_MODEL = "anthropic:claude-sonnet-4-6"
+DEFAULT_LOCAL_MODEL = "ollama:llama3.1"
+
+
+def resolve_model_string() -> str:
+    """Pick a pydantic-ai model string from env. Explicit override wins."""
+    override = os.environ.get("QUICK_DEPLOY_MODEL", "").strip()
+    if override:
+        return override
+    if os.environ.get("OPENAI_API_KEY"):
+        return DEFAULT_OPENAI_MODEL
+    if os.environ.get("ANTHROPIC_API_KEY"):
+        return DEFAULT_ANTHROPIC_MODEL
+    return DEFAULT_LOCAL_MODEL
+
+
+def build_pydantic_ai_caller() -> LLMCaller:
+    """Return a sync caller that runs a pydantic-ai Agent and parses JSON.
+
+    The agent has no MCP tools — this is one-shot structured output, not
+    autonomous agent execution. Output enforcement is JSON-only via prompt.
+    """
+    from pydantic_ai import Agent
+
+    model_string = resolve_model_string()
+    log.info("Quick Deploy LLM model: %s", model_string)
+    agent = Agent(
+        model=model_string,
+        system_prompt=(
+            "You output a single JSON object with key 'suggestions'. "
+            "Each suggestion has: controller_type, controller_name, score (0..1), "
+            "regime_match, reasoning (≤280 chars), params (object). No prose, no markdown."
+        ),
+        retries=0,  # we handle retries in run_suggest
+    )
+
+    def _caller(prompt: str, *, schema: dict | None = None) -> dict[str, Any]:
+        result = agent.run_sync(prompt)
+        text = (result.output if hasattr(result, "output") else str(result)).strip()
+        # Strip ```json fences if model wraps the output
+        if text.startswith("```"):
+            text = text.strip("`")
+            if text.startswith("json"):
+                text = text[4:]
+            text = text.strip()
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError as e:
+            raise ValueError(f"LLM did not return valid JSON: {e}: {text[:200]}")
+
+    return _caller
