@@ -465,6 +465,73 @@ export interface BacktestTask {
   saved?: boolean;
 }
 
+// ── Quick Deploy types ──
+
+export type Mode = "low" | "balanced" | "aggressive";
+export type RegimeLabel =
+  | "range_low_vol"
+  | "range_high_vol"
+  | "trend_up"
+  | "trend_down"
+  | "breakout";
+
+export interface QuickDeployIndicators {
+  atr_14: number;
+  ema_20: number;
+  ema_50: number;
+  ema_200: number;
+  rsi_14: number;
+  bbands: { upper: number; middle: number; lower: number };
+}
+
+export interface QuickDeploySnapshot {
+  server: string;
+  connector: string;
+  pair: string;
+  mid_price: number;
+  bid: number;
+  ask: number;
+  candles: Record<string, Array<{
+    timestamp: number; open: number; high: number;
+    low: number; close: number; volume: number;
+  }>>;
+  indicators: QuickDeployIndicators;
+  funding_rate: number | null;
+  mark_price: number | null;
+  depth: {
+    bids: Array<{ price: number; amount: number }>;
+    asks: Array<{ price: number; amount: number }>;
+  };
+  trading_rules: {
+    min_qty: number; min_notional: number;
+    price_step: number; qty_step: number;
+  };
+  regime_label: RegimeLabel;
+  generated_at: number;
+}
+
+export interface QuickDeploySuggestion {
+  controller_type: string;
+  controller_name: string;
+  score: number;
+  regime_match: string;
+  reasoning: string;
+  params: Record<string, unknown> | null;
+  clamped_fields: string[];
+}
+
+export interface QuickDeploySuggestResponse {
+  suggestions: QuickDeploySuggestion[];
+  snapshot_used: { mid_price: number; regime_label: string; generated_at: number };
+  cache_hit: boolean;
+}
+
+export interface QuickDeployDeployResponse {
+  bot_name: string;
+  config_id: string;
+  deployed_at: number;
+}
+
 // ── API functions ──
 
 export const api = {
@@ -847,4 +914,43 @@ export const api = {
     apiFetch<{ stopped: boolean }>(`/api/v1/routines/instances/${id}/stop`, {
       method: "POST",
     }),
+
+  // ── Quick Deploy ──
+
+  qdSnapshot: (server: string, connector: string, pair: string) =>
+    apiFetch<QuickDeploySnapshot>(
+      `/api/v1/servers/${server}/quick-deploy/snapshot`,
+      { method: "POST", body: JSON.stringify({ server, connector, pair }) },
+    ),
+
+  qdSuggest: (
+    server: string,
+    body: {
+      connector: string; pair: string;
+      capital_quote: number; mode: Mode;
+      controller?: { type: string; name: string };
+    },
+  ) =>
+    apiFetch<QuickDeploySuggestResponse>(
+      `/api/v1/servers/${server}/quick-deploy/suggest`,
+      { method: "POST", body: JSON.stringify({ server, ...body }) },
+    ),
+
+  qdDeploy: (
+    server: string,
+    body: {
+      controller_type: string;
+      controller_name: string;
+      params: Record<string, unknown>;
+      config_id?: string;
+      bot_name?: string;
+      account_name?: string;
+      max_global_drawdown?: number;
+      max_controller_drawdown?: number;
+    },
+  ) =>
+    apiFetch<QuickDeployDeployResponse>(
+      `/api/v1/servers/${server}/quick-deploy/deploy`,
+      { method: "POST", body: JSON.stringify({ server, ...body }) },
+    ),
 };
