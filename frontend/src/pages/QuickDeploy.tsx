@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useServer } from "@/hooks/useServer";
+import { ControllerFirstTab } from "@/components/quick-deploy/ControllerFirstTab";
 import { TopBar } from "@/components/quick-deploy/TopBar";
 import type { Mode } from "@/lib/api";
 
@@ -23,8 +24,18 @@ export function QuickDeploy() {
         onConnector={setConnector} onPair={setPair}
         onCapital={setCapital} onMode={setMode} onTab={setTab}
       />
-      <div className="flex-1 p-4 text-sm text-[var(--color-text-muted)]">
-        Tab body coming next.
+      <div className="flex-1 overflow-hidden">
+        {tab === "controller" && (
+          <ControllerFirstTab
+            server={server} connector={connector} pair={pair}
+            capital={capital} mode={mode}
+          />
+        )}
+        {tab === "market" && (
+          <div className="p-4 text-sm text-[var(--color-text-muted)]">
+            Market-first tab — coming next task
+          </div>
+        )}
       </div>
     </div>
   );
