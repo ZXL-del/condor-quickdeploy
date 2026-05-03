@@ -1,0 +1,69 @@
+[
+  {
+    "name": "range_low_vol_pmm_dynamic",
+    "snapshot": {
+      "connector": "binance_perpetual",
+      "pair": "BTC-USDT",
+      "mid_price": 62450.0,
+      "atr_14": 0.009,
+      "rsi_14": 52.0,
+      "regime_label": "range_low_vol",
+      "funding_rate": 0.00012
+    },
+    "controller": {"type": "market_making", "name": "pmm_dynamic"},
+    "capital_quote": 500.0,
+    "mode": "balanced",
+    "expected": {
+      "param_ranges": {
+        "buy_spread":  [0.0005, 0.005],
+        "sell_spread": [0.0005, 0.005],
+        "leverage":    [1, 3]
+      },
+      "must_include": ["buy_spread", "sell_spread"],
+      "must_exclude_values": {"buy_spread": 0.0}
+    }
+  },
+  {
+    "name": "trend_up_dman_v3",
+    "snapshot": {
+      "connector": "binance_perpetual",
+      "pair": "BTC-USDT",
+      "mid_price": 70000.0,
+      "atr_14": 0.025,
+      "rsi_14": 68.0,
+      "regime_label": "trend_up",
+      "funding_rate": 0.0003
+    },
+    "controller": {"type": "directional_trading", "name": "dman_v3"},
+    "capital_quote": 500.0,
+    "mode": "balanced",
+    "expected": {
+      "param_ranges": {
+        "stop_loss": [0.005, 0.05],
+        "leverage":  [1, 5]
+      },
+      "must_include": ["stop_loss"]
+    }
+  },
+  {
+    "name": "range_high_vol_grid_striker",
+    "snapshot": {
+      "connector": "binance_perpetual",
+      "pair": "BTC-USDT",
+      "mid_price": 62000.0,
+      "atr_14": 0.035,
+      "rsi_14": 50.0,
+      "regime_label": "range_high_vol",
+      "funding_rate": 0.0001
+    },
+    "controller": {"type": "generic", "name": "grid_striker"},
+    "capital_quote": 1000.0,
+    "mode": "balanced",
+    "expected": {
+      "param_ranges": {
+        "min_spread_between_orders": [0.001, 0.02]
+      },
+      "must_include": ["min_spread_between_orders"]
+    }
+  }
+]
