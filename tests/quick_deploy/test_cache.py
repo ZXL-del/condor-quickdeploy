@@ -1,6 +1,3 @@
-import time
-import pytest
-
 from condor.quick_deploy.cache import (
     TTLCache,
     capital_bucket,
@@ -15,10 +12,14 @@ def test_ttl_cache_hit_within_ttl():
 
 
 def test_ttl_cache_miss_after_ttl(monkeypatch):
-    cache = TTLCache(ttl_seconds=0.01)
+    fake_now = [1000.0]
+    monkeypatch.setattr("condor.quick_deploy.cache.time.monotonic", lambda: fake_now[0])
+    cache = TTLCache(ttl_seconds=10.0)
     cache.set("k", "v")
-    time.sleep(0.02)
-    assert cache.get("k") is None
+    fake_now[0] += 5.0
+    assert cache.get("k") == "v"     # still within TTL
+    fake_now[0] += 6.0
+    assert cache.get("k") is None    # past TTL → evicted
 
 
 def test_capital_bucketing():
@@ -58,3 +59,12 @@ def test_suggest_cache_key_differs_across_bucket():
         capital_quote=101, mode="balanced",
     )
     assert k1 != k2
+
+
+def test_clear_removes_all_entries():
+    cache = TTLCache(ttl_seconds=60.0)
+    cache.set("a", 1)
+    cache.set("b", 2)
+    cache.clear()
+    assert cache.get("a") is None
+    assert cache.get("b") is None

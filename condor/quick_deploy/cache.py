@@ -19,7 +19,7 @@ class TTLCache:
             return None
         ts, value = entry
         if (time.monotonic() - ts) > self.ttl:
-            del self._store[key]
+            self._store.pop(key, None)
             return None
         return value
 
