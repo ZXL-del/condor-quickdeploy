@@ -3,28 +3,46 @@
 from __future__ import annotations
 
 import logging
+import secrets
 import time
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 
 from config_manager import get_config_manager
+from condor.quick_deploy.audit import audit_log_deploy
 from condor.quick_deploy.cache import (
     SNAPSHOT_CACHE,
+    SUGGEST_CACHE,
     snapshot_cache_key,
+    suggest_cache_key,
 )
+from condor.quick_deploy.clamps import apply_clamps
 from condor.quick_deploy.models import (
     CandleBar,
+    DeployRequest,
+    DeployResponse,
     Indicators as IndicatorsModel,
     OrderBookDepth,
     OrderBookLevel,
     SnapshotRequest,
     SnapshotResponse,
+    SnapshotUsed,
+    Suggestion as SuggestionModel,
+    SuggestRequest,
+    SuggestResponse,
     TradingRules,
 )
+from condor.quick_deploy.risk_caps import get_risk_caps
 from condor.quick_deploy.snapshot import (
     classify_regime,
     compute_indicators,
+)
+from condor.quick_deploy.suggest_engine import (
+    SuggestionRequest,
+    build_pydantic_ai_caller,
+    get_pydantic_ai_caller,
+    run_suggest,
 )
 from condor.web.auth import get_current_user
 from condor.web.models import WebUser
@@ -173,21 +191,6 @@ async def snapshot_route(
     return response
 
 
-from condor.quick_deploy.cache import SUGGEST_CACHE, suggest_cache_key
-from condor.quick_deploy.models import (
-    SnapshotUsed,
-    Suggestion as SuggestionModel,
-    SuggestRequest,
-    SuggestResponse,
-)
-from condor.quick_deploy.risk_caps import get_risk_caps
-from condor.quick_deploy.suggest_engine import (
-    SuggestionRequest,
-    build_pydantic_ai_caller,
-    run_suggest,
-)
-
-
 async def _ensure_snapshot(name: str, connector: str, pair: str, user: WebUser) -> SnapshotResponse:
     """Reuse cached snapshot if present, else fetch a fresh one."""
     cache_key = snapshot_cache_key(name, connector, pair)
@@ -240,7 +243,7 @@ async def suggest_route(
     )
 
     try:
-        result = run_suggest(req, llm_caller=build_pydantic_ai_caller())
+        result = await run_suggest(req, llm_caller=get_pydantic_ai_caller())
     except Exception as e:
         log.exception("Suggest failed")
         raise HTTPException(status_code=502, detail=f"Suggest failed: {e}")
@@ -270,14 +273,6 @@ async def suggest_route(
     )
 
 
-import hashlib
-import secrets
-
-from condor.quick_deploy.audit import audit_log_deploy
-from condor.quick_deploy.clamps import apply_clamps
-from condor.quick_deploy.models import DeployRequest, DeployResponse
-
-
 def _generate_id(prefix: str) -> str:
     suffix = secrets.token_hex(3)
     return f"{prefix}_{int(time.time())}_{suffix}"
@@ -296,7 +291,6 @@ async def deploy_route(
     # We don't need a fresh snapshot just for clamps — only `trading_rules`
     # is consumed, so build a minimal stub. (The full snapshot was already
     # used during the suggest step; deploy is the editable-form commit.)
-    from condor.quick_deploy.models import TradingRules
     stub_snap = type("S", (), {"trading_rules": TradingRules(
         min_qty=0.0, min_notional=0.0, price_step=0.0, qty_step=0.0,
     )})()

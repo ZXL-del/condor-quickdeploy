@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from typing import Any, Callable, Optional
+from typing import Any, Awaitable, Callable, Optional
 
 from condor.quick_deploy.audit import audit_log_suggest
 from condor.quick_deploy.clamps import apply_clamps
@@ -25,9 +25,9 @@ from condor.quick_deploy.snapshot import snapshot_hash
 
 log = logging.getLogger(__name__)
 
-# A LLM caller takes a prompt + optional schema and returns a dict.
+# A LLM caller takes a prompt + optional schema and returns a dict (async).
 # Production caller validates against the schema; fakes ignore it.
-LLMCaller = Callable[..., dict[str, Any]]
+LLMCaller = Callable[..., Awaitable[dict[str, Any]]]
 
 
 @dataclass
@@ -95,7 +95,7 @@ def _validate_response(payload: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
-def run_suggest(req: SuggestionRequest, llm_caller: LLMCaller) -> SuggestionResult:
+async def run_suggest(req: SuggestionRequest, llm_caller: LLMCaller) -> SuggestionResult:
     prompt = _build_prompt(req)
 
     # One retry on validation failure
@@ -103,7 +103,7 @@ def run_suggest(req: SuggestionRequest, llm_caller: LLMCaller) -> SuggestionResu
     raw_suggestions: list[dict[str, Any]] = []
     for attempt in range(2):
         try:
-            payload = llm_caller(prompt)
+            payload = await llm_caller(prompt)
             raw_suggestions = _validate_response(payload)
             break
         except (ValueError, TypeError) as e:
@@ -120,7 +120,7 @@ def run_suggest(req: SuggestionRequest, llm_caller: LLMCaller) -> SuggestionResu
     sh = snapshot_hash(
         connector=req.connector, pair=req.pair,
         mid_price=getattr(req.snapshot, "mid_price", 0.0),
-        generated_at=0.0,
+        generated_at=getattr(req.snapshot, "generated_at", 0.0),
     )
 
     clamped: list[ClampedSuggestion] = []
@@ -189,7 +189,7 @@ def resolve_model_string() -> str:
 
 
 def build_pydantic_ai_caller() -> LLMCaller:
-    """Return a sync caller that runs a pydantic-ai Agent and parses JSON.
+    """Return an async caller that runs a pydantic-ai Agent and parses JSON.
 
     The agent has no MCP tools — this is one-shot structured output, not
     autonomous agent execution. Output enforcement is JSON-only via prompt.
@@ -208,8 +208,8 @@ def build_pydantic_ai_caller() -> LLMCaller:
         retries=0,  # we handle retries in run_suggest
     )
 
-    def _caller(prompt: str, *, schema: dict | None = None) -> dict[str, Any]:
-        result = agent.run_sync(prompt)
+    async def _caller(prompt: str, *, schema: dict | None = None) -> dict[str, Any]:
+        result = await agent.run(prompt)
         text = (result.output if hasattr(result, "output") else str(result)).strip()
         # Strip ```json fences if model wraps the output
         if text.startswith("```"):
@@ -223,3 +223,14 @@ def build_pydantic_ai_caller() -> LLMCaller:
             raise ValueError(f"LLM did not return valid JSON: {e}: {text[:200]}")
 
     return _caller
+
+
+_CACHED_CALLER: Optional[LLMCaller] = None
+
+
+def get_pydantic_ai_caller() -> LLMCaller:
+    """Memoized accessor — builds the caller once per process."""
+    global _CACHED_CALLER
+    if _CACHED_CALLER is None:
+        _CACHED_CALLER = build_pydantic_ai_caller()
+    return _CACHED_CALLER

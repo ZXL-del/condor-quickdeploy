@@ -12,7 +12,7 @@ from typing import Any
 
 log = logging.getLogger(__name__)
 
-DEFAULT_AUDIT_PATH = Path("condor/quick_deploy/audit.jsonl")
+DEFAULT_AUDIT_PATH = Path(__file__).resolve().parent / "audit.jsonl"
 
 
 def _audit_path() -> Path:

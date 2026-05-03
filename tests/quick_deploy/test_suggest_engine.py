@@ -8,7 +8,7 @@ from condor.quick_deploy.suggest_engine import (
 from condor.quick_deploy.risk_caps import RiskCaps
 
 
-def fake_llm_suggest(prompt: str, *, schema: dict | None = None) -> dict:
+async def fake_llm_suggest(prompt: str, *, schema: dict | None = None) -> dict:
     """Fake LLM caller — returns a fixed valid suggestion."""
     return {
         "suggestions": [
@@ -30,11 +30,12 @@ def fake_llm_suggest(prompt: str, *, schema: dict | None = None) -> dict:
     }
 
 
-def fake_llm_invalid(prompt: str, *, schema: dict | None = None) -> dict:
+async def fake_llm_invalid(prompt: str, *, schema: dict | None = None) -> dict:
     return {"suggestions": [{"bogus": True}]}
 
 
-def test_run_suggest_returns_clamped_params(fake_snapshot):
+@pytest.mark.asyncio
+async def test_run_suggest_returns_clamped_params(fake_snapshot):
     caps = RiskCaps(max_capital_quote=100.0, max_leverage=2, max_orders_per_side=10)
     req = SuggestionRequest(
         connector="binance_perpetual", pair="BTC-USDT",
@@ -42,7 +43,7 @@ def test_run_suggest_returns_clamped_params(fake_snapshot):
         controller_type="market_making", controller_name="pmm_dynamic",
         caps=caps,
     )
-    result = run_suggest(req, llm_caller=fake_llm_suggest)
+    result = await run_suggest(req, llm_caller=fake_llm_suggest)
     assert isinstance(result, SuggestionResult)
     assert len(result.suggestions) == 1
     s = result.suggestions[0]
@@ -52,7 +53,8 @@ def test_run_suggest_returns_clamped_params(fake_snapshot):
     assert "leverage" in s.clamped_fields
 
 
-def test_run_suggest_retries_on_invalid_response_then_fails(fake_snapshot):
+@pytest.mark.asyncio
+async def test_run_suggest_retries_on_invalid_response_then_fails(fake_snapshot):
     caps = RiskCaps(max_capital_quote=1000.0, max_leverage=5, max_orders_per_side=10)
     req = SuggestionRequest(
         connector="binance_perpetual", pair="BTC-USDT",
@@ -62,16 +64,17 @@ def test_run_suggest_retries_on_invalid_response_then_fails(fake_snapshot):
     )
     call_count = {"n": 0}
 
-    def counting_caller(prompt: str, *, schema: dict | None = None) -> dict:
+    async def counting_caller(prompt: str, *, schema: dict | None = None) -> dict:
         call_count["n"] += 1
         return {"suggestions": [{"bogus": True}]}
 
     with pytest.raises(ValueError, match="invalid LLM response"):
-        run_suggest(req, llm_caller=counting_caller)
+        await run_suggest(req, llm_caller=counting_caller)
     assert call_count["n"] == 2  # one initial + one retry
 
 
-def test_run_suggest_writes_audit_record(fake_snapshot, tmp_path, monkeypatch):
+@pytest.mark.asyncio
+async def test_run_suggest_writes_audit_record(fake_snapshot, tmp_path, monkeypatch):
     monkeypatch.setenv("QUICK_DEPLOY_AUDIT_PATH", str(tmp_path / "audit.jsonl"))
     caps = RiskCaps(max_capital_quote=1000.0, max_leverage=5, max_orders_per_side=10)
     req = SuggestionRequest(
@@ -80,13 +83,14 @@ def test_run_suggest_writes_audit_record(fake_snapshot, tmp_path, monkeypatch):
         controller_type="market_making", controller_name="pmm_dynamic",
         caps=caps, user_id=99,
     )
-    run_suggest(req, llm_caller=fake_llm_suggest)
+    await run_suggest(req, llm_caller=fake_llm_suggest)
     audit_text = (tmp_path / "audit.jsonl").read_text()
     assert "user_id\":99" in audit_text or '"user_id": 99' in audit_text
     assert "pmm_dynamic" in audit_text
 
 
-def test_run_suggest_succeeds_on_retry(fake_snapshot):
+@pytest.mark.asyncio
+async def test_run_suggest_succeeds_on_retry(fake_snapshot):
     """Engine recovers when first call invalid but second is valid."""
     caps = RiskCaps(max_capital_quote=1000.0, max_leverage=5, max_orders_per_side=10)
     req = SuggestionRequest(
@@ -97,13 +101,13 @@ def test_run_suggest_succeeds_on_retry(fake_snapshot):
     )
     call_count = {"n": 0}
 
-    def flaky_caller(prompt: str, *, schema: dict | None = None) -> dict:
+    async def flaky_caller(prompt: str, *, schema: dict | None = None) -> dict:
         call_count["n"] += 1
         if call_count["n"] == 1:
             return {"suggestions": [{"bogus": True}]}
-        return fake_llm_suggest(prompt)
+        return await fake_llm_suggest(prompt)
 
-    result = run_suggest(req, llm_caller=flaky_caller)
+    result = await run_suggest(req, llm_caller=flaky_caller)
     assert call_count["n"] == 2
     assert len(result.suggestions) == 1
     assert result.suggestions[0].controller_name == "pmm_dynamic"

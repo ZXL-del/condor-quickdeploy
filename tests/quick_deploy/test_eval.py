@@ -34,7 +34,8 @@ def _has_llm_key() -> bool:
 
 
 @pytest.mark.skipif(not _has_llm_key(), reason="No LLM provider key configured")
-def test_eval_set_passes_threshold():
+@pytest.mark.asyncio
+async def test_eval_set_passes_threshold():
     caller = build_pydantic_ai_caller()
     threshold = math.ceil(len(CASES) * 0.83)
     passes = 0
@@ -58,7 +59,7 @@ def test_eval_set_passes_threshold():
         )
 
         try:
-            result = run_suggest(req, llm_caller=caller)
+            result = await run_suggest(req, llm_caller=caller)
         except Exception as e:
             failures.append(f"{case['name']}: engine raised: {e}")
             continue

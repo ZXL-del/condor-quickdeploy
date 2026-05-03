@@ -171,5 +171,8 @@ config.yml
 audit_log.yml
 data/
 
+# Quick Deploy audit log (per-server data)
+condor/quick_deploy/audit.jsonl
+
 # Node
 node_modules/

@@ -116,9 +116,13 @@ def test_suggest_returns_clamped_params(client, patch_hb_client):
             },
         }]
     }
+
+    async def _fake_caller(prompt, **kw):
+        return fake_payload
+
     with patch(
-        "condor.web.routes.quick_deploy.build_pydantic_ai_caller",
-        return_value=lambda prompt, **kw: fake_payload,
+        "condor.web.routes.quick_deploy.get_pydantic_ai_caller",
+        return_value=_fake_caller,
     ):
         resp = client.post(
             "/api/v1/servers/main/quick-deploy/suggest",
@@ -151,9 +155,13 @@ def test_suggest_cache_hit_marker(client, patch_hb_client):
             "params": {"buy_spread": 0.0012},
         }]
     }
+
+    async def _fake_caller(prompt, **kw):
+        return fake_payload
+
     with patch(
-        "condor.web.routes.quick_deploy.build_pydantic_ai_caller",
-        return_value=lambda prompt, **kw: fake_payload,
+        "condor.web.routes.quick_deploy.get_pydantic_ai_caller",
+        return_value=_fake_caller,
     ):
         body = {
             "server": "main",
