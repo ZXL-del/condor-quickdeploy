@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
   Bot,
@@ -41,6 +42,16 @@ export function AppShell() {
   const { pathname } = useLocation();
   const { theme, toggleTheme } = useTheme();
   const [collapsed, setCollapsed] = useState(false);
+
+  const { data: flags } = useQuery({
+    queryKey: ["feature-flags"],
+    queryFn: () => fetch("/api/v1/feature-flags").then((r) => r.json()),
+    staleTime: 60_000,
+  });
+
+  const visibleNav = NAV_ITEMS.filter((item) =>
+    item.to !== "/quick-deploy" || flags?.quick_deploy_enabled !== false,
+  );
 
   // Prefetch core data (executors, bots) and subscribe to WS channels early
   usePrefetchData();
@@ -86,7 +97,7 @@ export function AppShell() {
         )}
 
         <nav className="flex-1 p-2">
-          {NAV_ITEMS.map(({ to, icon: Icon, label }) => (
+          {visibleNav.map(({ to, icon: Icon, label }) => (
             <NavLink
               key={to}
               to={to}

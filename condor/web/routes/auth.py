@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 
@@ -45,3 +47,12 @@ async def token_login(req: TokenLoginRequest):
 @router.get("/auth/me", response_model=WebUser)
 async def me(user: WebUser = Depends(get_current_user)):
     return user
+
+
+@router.get("/feature-flags")
+def feature_flags():
+    return {
+        "quick_deploy_enabled": os.environ.get(
+            "QUICK_DEPLOY_ENABLED", "true",
+        ).lower() in ("1", "true", "yes"),
+    }

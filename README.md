@@ -200,6 +200,12 @@ Volumes mounted:
 - `config.yml` - Server and permission configuration
 - `routines/` - Custom automation scripts
 
+### Quick Deploy
+
+The web UI exposes `/quick-deploy` for AI-autofilled bot deployment. Pick a market and Condor's AI ranks the most suitable controllers for the current regime; pick a controller and Condor fills its parameters from live candles, indicators, and depth. All AI-set fields are editable, deploy is a single click.
+
+Config: `QUICK_DEPLOY_ENABLED`, `QUICK_DEPLOY_MAX_CAPITAL`, `QUICK_DEPLOY_MAX_LEVERAGE`, `QUICK_DEPLOY_MODEL` in `.env`. Risk caps are clamped server-side regardless of the suggestion. Every suggest and deploy is recorded in `condor/quick_deploy/audit.jsonl` for review.
+
 ## Development
 
 ### Flow Documentation
