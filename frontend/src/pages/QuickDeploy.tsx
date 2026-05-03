@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useServer } from "@/hooks/useServer";
 import { ControllerFirstTab } from "@/components/quick-deploy/ControllerFirstTab";
+import { MarketFirstTab } from "@/components/quick-deploy/MarketFirstTab";
 import { TopBar } from "@/components/quick-deploy/TopBar";
 import type { Mode } from "@/lib/api";
 
@@ -32,9 +33,10 @@ export function QuickDeploy() {
           />
         )}
         {tab === "market" && (
-          <div className="p-4 text-sm text-[var(--color-text-muted)]">
-            Market-first tab — coming next task
-          </div>
+          <MarketFirstTab
+            server={server} connector={connector} pair={pair}
+            capital={capital} mode={mode}
+          />
         )}
       </div>
     </div>
