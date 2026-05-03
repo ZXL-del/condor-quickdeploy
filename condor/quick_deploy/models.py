@@ -67,12 +67,12 @@ class SnapshotResponse(BaseModel):
     ask: float
     candles: dict[str, list[CandleBar]]  # interval → bars
     indicators: Indicators
-    funding_rate: Optional[float] = None
-    mark_price: Optional[float] = None
     depth: OrderBookDepth
     trading_rules: TradingRules
     regime_label: RegimeLabel
     generated_at: float  # unix seconds
+    funding_rate: Optional[float] = None
+    mark_price: Optional[float] = None
 
 
 # ── /suggest ──
@@ -97,7 +97,10 @@ class Suggestion(BaseModel):
     score: float = Field(ge=0.0, le=1.0)
     regime_match: str
     reasoning: str = Field(max_length=280)
-    params: Optional[dict[str, Any]] = None  # nullable in rank mode
+    params: Optional[dict[str, Any]] = Field(
+        default=None,
+        description="Null in rank mode; populated with controller params in suggest mode.",
+    )
     clamped_fields: list[str] = Field(default_factory=list)
 
 
