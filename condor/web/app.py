@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from condor.web.routes import agents, archived, auth, backtesting, bots, executors, market, portfolio, positions, routines, servers, ws
+from condor.web.routes import agents, archived, auth, backtesting, bots, executors, market, portfolio, positions, quick_deploy, routines, servers, ws
 
 
 def create_app() -> FastAPI:
@@ -38,6 +38,7 @@ def create_app() -> FastAPI:
     app.include_router(market.router, prefix="/api/v1")
     app.include_router(ws.router, prefix="/api/v1")
     app.include_router(agents.router, prefix="/api/v1")
+    app.include_router(quick_deploy.router, prefix="/api/v1")
     app.include_router(routines.router, prefix="/api/v1")
 
     # ── Serve built frontend (production) ──

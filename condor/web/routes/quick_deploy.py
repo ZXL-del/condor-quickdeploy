@@ -1,0 +1,173 @@
+"""Quick Deploy FastAPI routes."""
+
+from __future__ import annotations
+
+import logging
+import time
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException
+
+from config_manager import get_config_manager
+from condor.quick_deploy.cache import (
+    SNAPSHOT_CACHE,
+    snapshot_cache_key,
+)
+from condor.quick_deploy.models import (
+    CandleBar,
+    Indicators as IndicatorsModel,
+    OrderBookDepth,
+    OrderBookLevel,
+    SnapshotRequest,
+    SnapshotResponse,
+    TradingRules,
+)
+from condor.quick_deploy.snapshot import (
+    classify_regime,
+    compute_indicators,
+)
+from condor.web.auth import get_current_user
+from condor.web.models import WebUser
+
+log = logging.getLogger(__name__)
+router = APIRouter(tags=["quick-deploy"], prefix="/servers/{name}/quick-deploy")
+
+
+CANDLE_INTERVALS_LIMITS = (("5m", 200), ("1h", 200), ("1d", 200))
+
+
+def _to_candle_bars(raw: Any) -> list[CandleBar]:
+    if not isinstance(raw, list):
+        return []
+    bars: list[CandleBar] = []
+    for c in raw:
+        if not isinstance(c, dict):
+            continue
+        bars.append(CandleBar(
+            timestamp=float(c.get("timestamp", 0)),
+            open=float(c.get("open", 0)),
+            high=float(c.get("high", 0)),
+            low=float(c.get("low", 0)),
+            close=float(c.get("close", 0)),
+            volume=float(c.get("volume", 0)),
+        ))
+    return bars
+
+
+async def _gather_candles(client: Any, connector: str, pair: str) -> dict[str, list[CandleBar]]:
+    out: dict[str, list[CandleBar]] = {}
+    for interval, limit in CANDLE_INTERVALS_LIMITS:
+        try:
+            raw = await client.market_data.get_candles(connector, pair, interval, limit)
+            out[interval] = _to_candle_bars(raw)
+        except Exception as e:
+            log.warning("Failed to fetch candles %s/%s/%s: %s", connector, pair, interval, e)
+            out[interval] = []
+    return out
+
+
+async def _gather_depth(client: Any, connector: str, pair: str) -> OrderBookDepth:
+    try:
+        raw = await client.market_data.get_orderbook(connector, pair)
+    except Exception as e:
+        log.warning("Failed to fetch orderbook: %s", e)
+        return OrderBookDepth(bids=[], asks=[])
+    bids = [OrderBookLevel(price=float(p), amount=float(a)) for p, a in (raw.get("bids") or [])[:5]]
+    asks = [OrderBookLevel(price=float(p), amount=float(a)) for p, a in (raw.get("asks") or [])[:5]]
+    return OrderBookDepth(bids=bids, asks=asks)
+
+
+async def _gather_funding(client: Any, connector: str, pair: str) -> tuple[float | None, float | None]:
+    if "perp" not in connector.lower() and "futures" not in connector.lower():
+        return None, None
+    try:
+        raw = await client.market_data.get_funding_rate(connector, pair)
+    except Exception:
+        return None, None
+    if not isinstance(raw, dict):
+        return None, None
+    return (
+        float(raw.get("funding_rate", 0)) if "funding_rate" in raw else None,
+        float(raw.get("mark_price", 0)) if "mark_price" in raw else None,
+    )
+
+
+async def _gather_trading_rules(client: Any, connector: str, pair: str) -> TradingRules:
+    try:
+        raw = await client.market_data.get_trading_rules(connector)
+    except Exception:
+        return TradingRules(min_qty=0.0, min_notional=0.0, price_step=0.0, qty_step=0.0)
+    if isinstance(raw, list):
+        for rule in raw:
+            if isinstance(rule, dict) and rule.get("trading_pair") == pair:
+                return TradingRules(
+                    min_qty=float(rule.get("min_order_size", 0)),
+                    min_notional=float(rule.get("min_notional_size", 0)),
+                    price_step=float(rule.get("min_price_increment", 0)),
+                    qty_step=float(rule.get("min_base_amount_increment", 0)),
+                )
+    return TradingRules(min_qty=0.0, min_notional=0.0, price_step=0.0, qty_step=0.0)
+
+
+@router.post("/snapshot", response_model=SnapshotResponse)
+async def snapshot_route(
+    name: str, body: SnapshotRequest, user: WebUser = Depends(get_current_user),
+) -> SnapshotResponse:
+    cm = get_config_manager()
+    if not cm.has_server_access(user.id, name):
+        raise HTTPException(status_code=403, detail="No access")
+
+    cache_key = snapshot_cache_key(name, body.connector, body.pair)
+    cached = SNAPSHOT_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+
+    client = await cm.get_client(name)
+
+    candles = await _gather_candles(client, body.connector, body.pair)
+    depth = await _gather_depth(client, body.connector, body.pair)
+    funding, mark = await _gather_funding(client, body.connector, body.pair)
+    rules = await _gather_trading_rules(client, body.connector, body.pair)
+
+    h1 = candles.get("1h", [])
+    if not h1:
+        raise HTTPException(status_code=502, detail="No candles available for this market")
+    closes = [b.close for b in h1]
+    highs = [b.high for b in h1]
+    lows = [b.low for b in h1]
+    indicators_raw = compute_indicators(highs, lows, closes)
+    regime = classify_regime(closes, indicators_raw)
+
+    mid_price = closes[-1]
+    bid = depth.bids[0].price if depth.bids else mid_price
+    ask = depth.asks[0].price if depth.asks else mid_price
+
+    response = SnapshotResponse(
+        server=name,
+        connector=body.connector,
+        pair=body.pair,
+        mid_price=mid_price,
+        bid=bid,
+        ask=ask,
+        candles=candles,
+        indicators=IndicatorsModel(
+            atr_14=indicators_raw.atr_14,
+            ema_20=indicators_raw.ema_20,
+            ema_50=indicators_raw.ema_50,
+            ema_200=indicators_raw.ema_200,
+            rsi_14=indicators_raw.rsi_14,
+            bbands={
+                "upper": indicators_raw.bbands_upper,
+                "middle": indicators_raw.bbands_middle,
+                "lower": indicators_raw.bbands_lower,
+            },
+        ),
+        funding_rate=funding,
+        mark_price=mark,
+        depth=depth,
+        trading_rules=rules,
+        regime_label=regime,
+        generated_at=time.time(),
+    )
+    SNAPSHOT_CACHE.set(cache_key, response)
+    return response
