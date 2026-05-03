@@ -1,11 +1,15 @@
 import { useState } from "react";
-import { Sparkles } from "lucide-react";
-
 import { useServer } from "@/hooks/useServer";
+import { TopBar } from "@/components/quick-deploy/TopBar";
+import type { Mode } from "@/lib/api";
 
 export function QuickDeploy() {
   const { server } = useServer();
   const [tab, setTab] = useState<"market" | "controller">("market");
+  const [connector, setConnector] = useState("binance_perpetual");
+  const [pair, setPair] = useState("BTC-USDT");
+  const [capital, setCapital] = useState(500);
+  const [mode, setMode] = useState<Mode>("balanced");
 
   if (!server) {
     return <p className="p-6 text-[var(--color-text-muted)]">Select a server</p>;
@@ -13,26 +17,14 @@ export function QuickDeploy() {
 
   return (
     <div className="-m-6 flex h-[calc(100%+3rem)] flex-col">
-      <div className="flex items-center gap-3 border-b border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3">
-        <Sparkles className="h-4 w-4 text-[var(--color-primary)]" />
-        <h1 className="text-sm font-semibold">Quick Deploy</h1>
-        <div className="ml-auto flex">
-          <button
-            onClick={() => setTab("market")}
-            className={`px-3 py-1.5 text-xs ${tab === "market" ? "border-b-2 border-[var(--color-primary)] text-[var(--color-primary)]" : "text-[var(--color-text-muted)]"}`}
-          >
-            Market-first
-          </button>
-          <button
-            onClick={() => setTab("controller")}
-            className={`px-3 py-1.5 text-xs ${tab === "controller" ? "border-b-2 border-[var(--color-primary)] text-[var(--color-primary)]" : "text-[var(--color-text-muted)]"}`}
-          >
-            Controller-first
-          </button>
-        </div>
-      </div>
+      <TopBar
+        server={server} connector={connector} pair={pair}
+        capital={capital} mode={mode} tab={tab}
+        onConnector={setConnector} onPair={setPair}
+        onCapital={setCapital} onMode={setMode} onTab={setTab}
+      />
       <div className="flex-1 p-4 text-sm text-[var(--color-text-muted)]">
-        {tab === "market" ? "Market-first tab — coming next task" : "Controller-first tab — coming next task"}
+        Tab body coming next.
       </div>
     </div>
   );
