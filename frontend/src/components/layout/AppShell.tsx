@@ -4,6 +4,7 @@ import {
   Bot,
   Brain,
   CandlestickChart,
+  Sparkles,
   Swords,
   Zap,
   LogOut,
@@ -26,6 +27,7 @@ import { ServerSelector } from "./ServerSelector";
 const NAV_ITEMS = [
   { to: "/", icon: Wallet, label: "Portfolio" },
   { to: "/trade", icon: Swords, label: "Trade" },
+  { to: "/quick-deploy", icon: Sparkles, label: "Quick Deploy" },
   { to: "/bots", icon: Bot, label: "Bots" },
   { to: "/executors", icon: Activity, label: "Executors" },
   { to: "/agents", icon: Brain, label: "Agents" },
